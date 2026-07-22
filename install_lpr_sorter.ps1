@@ -57,8 +57,11 @@ if (-not $isAdmin) {
 # ---------------------------------------------------------------- uninstall
 if ($Uninstall) {
     Step "Uninstalling '$TaskName'"
-    schtasks /end /tn "$TaskName" 2>$null | Out-Null
-    schtasks /delete /tn "$TaskName" /f 2>$null | Out-Null
+    $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($existing) {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    }
     Get-Process python* -ErrorAction SilentlyContinue |
         Where-Object { try { $_.CommandLine -match [regex]::Escape($InstallPath) } catch { $false } } |
         Stop-Process -Force -ErrorAction SilentlyContinue
@@ -106,8 +109,7 @@ $ver = & $python --version 2>&1
 Ok "Using $python  ($ver)"
 
 # Sanity: the script must accept --watch (i.e. it's the current version)
-$null = & $python $InstallPath --help 2>&1
-$helpOut = & $python $InstallPath --help 2>&1 | Out-String
+$helpOut = (& $python $InstallPath --help 2>&1) -join "`n"
 if ($helpOut -notmatch '--watch') {
     Fail "The deployed script does not support --watch. The repo copy is outdated."
 }
@@ -115,8 +117,12 @@ Ok "Script supports --watch"
 
 # ---------------------------------------------------------------- 3. create task
 Step "Creating scheduled task '$TaskName'"
-schtasks /end /tn "$TaskName" 2>$null | Out-Null
-schtasks /delete /tn "$TaskName" /f 2>$null | Out-Null
+$existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($existing) {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    Ok "Removed existing task"
+}
 
 $cmdArgs = "`"$InstallPath`" --watch --root `"$WatchRoot`" --dates-file `"$DatesFile`" --interval $Interval --min-age $MinAge"
 
